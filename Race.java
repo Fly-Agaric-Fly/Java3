@@ -1,5 +1,6 @@
 import java.util.Random;
 
+// одновременный запуск покупателей
 public class Race {
     private final Hall hall;
     private final int row, first, count;
@@ -20,10 +21,8 @@ public class Race {
 
     private class Buyer implements Runnable {
         private final String name;
-        private final int number;
 
         Buyer(int number) {
-            this.number = number;
             this.name = "Покупатель " + number;
         }
 
@@ -31,33 +30,38 @@ public class Race {
             try {
                 awaitStart();
                 if (randomMode) {
-                    Random r = new Random();
-                    int rRow = 1 + r.nextInt(Hall.ROWS);
-                    int rCount = 2 + r.nextInt(3); // 2..4 места
-                    int rFirst = 1 + r.nextInt(Hall.SEATS - rCount + 1);
-                    boolean willPay = r.nextInt(4) != 0; // 75% покупают
-
-                    Hall.Booking booking = hall.reserve(name, rRow, rFirst, rCount, limit);
-                    if (booking != null) {
-                        if (winner == null) winner = booking;
-                        if (willPay) {
-                            try { Thread.sleep(300); } catch (InterruptedException ignored) {}
-                            hall.pay(booking);
-                        }
-                    }
-                    Thread.sleep(250); // для наглядности в GUI
+                    buyRandom();
                 } else {
                     Hall.Booking booking = hall.reserve(name, row, first, count);
-                    if (booking != null) {
-                        winner = booking;
-                    }
+                    if (booking != null) winner = booking;
                 }
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             }
         }
+
+        // каждый покупатель выбирает от двух до четырёх соседних мест
+        private void buyRandom() throws InterruptedException {
+            Random random = new Random();
+            int row = 1 + random.nextInt(Hall.ROWS);
+            int count = 2 + random.nextInt(3);
+            int first = 1 + random.nextInt(Hall.SEATS - count + 1);
+            boolean willPay = random.nextInt(4) != 0;
+
+            Hall.Booking booking = hall.reserve(name, row, first, count, limit);
+            if (booking != null && willPay) {
+                try {
+                    Thread.sleep(300);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+                hall.pay(booking);
+            }
+            Thread.sleep(250);
+        }
     }
 
+    // покупатель сообщает о готовности и ждёт общего старта
     private synchronized void awaitStart() throws InterruptedException {
         ready++;
         notifyAll();
@@ -66,6 +70,7 @@ public class Race {
         }
     }
 
+    // запускаем всех после появления последнего покупателя
     private synchronized void startAll(int total) throws InterruptedException {
         while (ready < total) {
             wait();
@@ -93,6 +98,7 @@ public class Race {
             buyers[i] = new Thread(buyer, buyer.name);
             buyers[i].start();
         }
+
         try {
             startAll(total);
             for (Thread buyer : buyers) {
