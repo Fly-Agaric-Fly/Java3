@@ -67,6 +67,29 @@ public class Hall {
     private final ArrayList<String> events = new ArrayList<String>();
     private int reserved, rejected, expired, paid, tickets;
 
+    // все свободные группы на момент начала запуска
+    public synchronized ArrayList<int[]> freeGroups() {
+        ArrayList<int[]> groups = new ArrayList<int[]>();
+        for (int row = 1; row <= ROWS; row++) {
+            for (int first = 1; first < SEATS; first++) {
+                for (int count = 1; count <= 4 && first + count - 1 <= SEATS; count++) {
+                    if (seats[row][first + count - 1] != null) break;
+                    if (count >= 2) groups.add(new int[]{row, first, count});
+                }
+            }
+        }
+        return groups;
+    }
+
+    public synchronized void clear() {
+        for (int row = 1; row <= ROWS; row++) {
+            for (int seat = 1; seat <= SEATS; seat++) seats[row][seat] = null;
+        }
+        active.clear();
+        events.clear();
+        reserved = rejected = expired = paid = tickets = 0;
+    }
+
     public synchronized Booking reserve(String user, int row, int first, int count) {
         return reserve(user, row, first, count, LIMIT);
     }

@@ -22,6 +22,7 @@ public class Window extends JPanel {
     private final JButton reserve = button("Забронировать", FREE);
     private final JButton race = button("Запустить " + BUYERS + " покупателей", SOLD);
     private final JButton pay = button("Подтвердить оплату", FREE);
+    private final JButton clear = button("Очистить зал", SOLD);
     private final JLabel selection = label("Выберите место");
     private final JLabel status = label("На оплату даётся " + Hall.LIMIT + " секунд");
     private final JLabel stats = label("");
@@ -61,6 +62,7 @@ public class Window extends JPanel {
 
         reserve.addActionListener(e -> book());
         race.addActionListener(e -> startRace());
+        clear.addActionListener(e -> clearHall());
         pay.addActionListener(e -> {
             if (current != null) {
                 hall.pay(current);
@@ -90,11 +92,12 @@ public class Window extends JPanel {
         }
         left.add(grid, BorderLayout.CENTER);
 
-        JPanel controls = new JPanel(new GridLayout(3, 1, 0, 6));
+        JPanel controls = new JPanel(new GridLayout(4, 1, 0, 6));
         controls.setOpaque(false);
         controls.add(label("Кликните по любому свободному месту (до 10, можно с разных рядов)"));
         controls.add(reserve);
         controls.add(race);
+        controls.add(clear);
         left.add(controls, BorderLayout.SOUTH);
         return left;
     }
@@ -145,11 +148,25 @@ public class Window extends JPanel {
 
         log.setFont(FONT);
         log.setEditable(false);
+        log.setLineWrap(true);
+        log.setWrapStyleWord(true);
         log.setBackground(SOLD);
         log.setForeground(Color.WHITE);
         log.setMargin(new Insets(8, 8, 8, 8));
         right.add(new JScrollPane(log));
         return right;
+    }
+
+    private void clearHall() {
+        if (running) return;
+        hall.clear();
+        current = null;
+        selected.clear();
+        shown = 0;
+        log.setText("");
+        selection.setText("Выберите место");
+        status.setText("На оплату даётся " + Hall.LIMIT + " секунд");
+        refresh();
     }
 
     // повторное нажатие снимает выделение
@@ -208,21 +225,35 @@ public class Window extends JPanel {
     // ждём покупателей в отдельном потоке чтобы окно не зависало
     private void startRace() {
         running = true;
+        current = null;
         selected.clear();
+        selection.setText("Покупатели выбирают места");
+        status.setText("Запущено потоков: " + BUYERS);
         refresh();
 
         Thread worker = new Thread(() -> {
             try {
-                Race.runRandom(hall, BUYERS, BOOKING_TIME);
+                boolean started = Race.runRandom(hall, BUYERS, BOOKING_TIME);
+                SwingUtilities.invokeLater(() -> {
+                    running = false;
+                    if (started) {
+                        selection.setText("Гонка завершена");
+                        status.setText("Все " + BUYERS + " потоков отработали");
+                    } else {
+                        selection.setText("Нет двух свободных мест подряд");
+                        status.setText("Можно выбрать места вручную");
+                    }
+                    refresh();
+                });
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
+                SwingUtilities.invokeLater(() -> {
+                    running = false;
+                    selection.setText("Запуск прерван");
+                    status.setText("Попробуйте ещё раз");
+                    refresh();
+                });
             }
-            SwingUtilities.invokeLater(() -> {
-                running = false;
-                selection.setText("Гонка завершена");
-                status.setText("Все " + BUYERS + " потоков отработали");
-                refresh();
-            });
         });
         worker.start();
     }
@@ -247,6 +278,7 @@ public class Window extends JPanel {
         int left = hall.remaining(current);
         reserve.setEnabled(!selected.isEmpty() && !running);
         race.setEnabled(!running);
+        clear.setEnabled(!running);
         pay.setEnabled(left > 0);
 
         if (current != null) {

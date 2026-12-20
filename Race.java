@@ -1,10 +1,11 @@
+import java.util.ArrayList;
 import java.util.Random;
 
 // одновременный запуск покупателей
 public class Race {
     private final Hall hall;
     private final int row, first, count;
-    private final boolean randomMode;
+    private final ArrayList<int[]> groups;
     private final int limit;
     private int ready;
     private boolean started;
@@ -15,7 +16,7 @@ public class Race {
         this.row = row;
         this.first = first;
         this.count = count;
-        this.randomMode = randomMode;
+        groups = randomMode ? hall.freeGroups() : null;
         this.limit = limit;
     }
 
@@ -28,10 +29,10 @@ public class Race {
 
         public void run() {
             try {
-                awaitStart();
-                if (randomMode) {
+                if (groups != null) {
                     buyRandom();
                 } else {
+                    awaitStart();
                     Hall.Booking booking = hall.reserve(name, row, first, count);
                     if (booking != null) winner = booking;
                 }
@@ -43,11 +44,12 @@ public class Race {
         // каждый покупатель выбирает от двух до четырёх соседних мест
         private void buyRandom() throws InterruptedException {
             Random random = new Random();
-            int row = 1 + random.nextInt(Hall.ROWS);
-            int count = 2 + random.nextInt(3);
-            int first = 1 + random.nextInt(Hall.SEATS - count + 1);
+            int[] group = groups.get(random.nextInt(groups.size()));
+            int row = group[0], first = group[1], count = group[2];
             boolean willPay = random.nextInt(4) != 0;
 
+            // выбор сделан до старта и два потока могут выбрать одни места
+            awaitStart();
             Hall.Booking booking = hall.reserve(name, row, first, count, limit);
             if (booking != null && willPay) {
                 try {
@@ -86,9 +88,11 @@ public class Race {
         return race.winner;
     }
 
-    public static void runRandom(Hall hall, int total, int limit) throws InterruptedException {
+    public static boolean runRandom(Hall hall, int total, int limit) throws InterruptedException {
         Race race = new Race(hall, 0, 0, 0, true, limit);
+        if (race.groups.isEmpty()) return false;
         race.startBuyers(total);
+        return true;
     }
 
     private void startBuyers(int total) throws InterruptedException {
