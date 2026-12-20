@@ -25,7 +25,7 @@ javac -encoding UTF-8 -d out *.java
 java -cp out Window
 ```
 
-Для консольной демонстрации после сборки выполните `java -cp out Main`, для тестов — `java -cp out Tests`
+Для консольной демонстрации после сборки выполните `java -cp out Main`
 
 ## Работа
 
