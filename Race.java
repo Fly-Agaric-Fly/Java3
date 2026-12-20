@@ -1,7 +1,7 @@
 import java.util.ArrayList;
 import java.util.Random;
 
-// одновременный запуск покупателей
+// одновременный запуск 20 покупателей
 public class Race {
     private final Hall hall;
     private final int row, first, count;
@@ -41,7 +41,7 @@ public class Race {
             }
         }
 
-        // каждый покупатель выбирает от двух до четырёх соседних мест
+        // каждый покупатель выбирает от двух до четырёх соседствующих мест
         private void buyRandom() throws InterruptedException {
             Random random = new Random();
             int[] group = groups.get(random.nextInt(groups.size()));
