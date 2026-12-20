@@ -1,30 +1,33 @@
 import java.awt.*;
-import java.awt.geom.*;
+import java.awt.geom.Arc2D;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Set;
 import javax.swing.*;
 
+// окно выбора мест и оплаты
 public class Window extends JPanel {
-    private static final Color BG   = new Color(0x191919);
+    private static final int BUYERS = 20;
+    private static final int BOOKING_TIME = 3;
+
+    private static final Color BG = new Color(0x191919);
     private static final Color FREE = new Color(0x843940);
     private static final Color HOLD = new Color(0xffad83);
     private static final Color SOLD = new Color(0x393939);
-    private static final Color SEL  = Color.WHITE;
-    private static final Font FONT  = new Font("SansSerif", Font.PLAIN, 14);
+    private static final Color SELECTED = Color.WHITE;
+    private static final Font FONT = new Font("SansSerif", Font.PLAIN, 14);
 
     private final Hall hall;
     private final JButton[][] seats = new JButton[Hall.ROWS + 1][Hall.SEATS + 1];
     private final JButton reserve = button("Забронировать", FREE);
-    private final JButton race    = button("Запустить 20 покупателей", SOLD);
-    private final JButton pay     = button("Подтвердить оплату", FREE);
+    private final JButton race = button("Запустить " + BUYERS + " покупателей", SOLD);
+    private final JButton pay = button("Подтвердить оплату", FREE);
     private final JLabel selection = label("Выберите место");
-    private final JLabel status    = label("На оплату даётся " + Hall.LIMIT + " секунд");
-    private final JLabel stats     = label("");
-    private final JTextArea log    = new JTextArea();
+    private final JLabel status = label("На оплату даётся " + Hall.LIMIT + " секунд");
+    private final JLabel stats = label("");
+    private final JTextArea log = new JTextArea();
 
-    private final Set<String> selected = new LinkedHashSet<>();
+    private final LinkedHashSet<String> selected = new LinkedHashSet<String>();
     private Hall.Booking current;
     private int shown;
     private volatile boolean running;
@@ -68,6 +71,7 @@ public class Window extends JPanel {
         refresh();
     }
 
+    // первый столбец сетки занят номерами рядов
     private JPanel createHallPanel() {
         JPanel left = new JPanel(new BorderLayout(0, 16));
         left.setOpaque(false);
@@ -96,7 +100,7 @@ public class Window extends JPanel {
     }
 
     private JPanel createScreenPanel() {
-        JPanel p = new JPanel() {
+        JPanel screen = new JPanel() {
             @Override
             protected void paintComponent(Graphics g) {
                 super.paintComponent(g);
@@ -106,11 +110,12 @@ public class Window extends JPanel {
                 int leftMargin = 70, rightMargin = 10;
                 int arcW = w - leftMargin - rightMargin, arcH = h * 2;
 
+                Arc2D arc = new Arc2D.Double(leftMargin, 0, arcW, arcH, 0, 180, Arc2D.OPEN);
                 g2.setColor(new Color(0x2a2a2a));
-                g2.fill(new Arc2D.Double(leftMargin, 0, arcW, arcH, 0, 180, Arc2D.OPEN));
+                g2.fill(arc);
                 g2.setColor(new Color(0x666666));
                 g2.setStroke(new BasicStroke(2f));
-                g2.draw(new Arc2D.Double(leftMargin, 0, arcW, arcH, 0, 180, Arc2D.OPEN));
+                g2.draw(arc);
 
                 g2.setColor(Color.WHITE);
                 g2.setFont(new Font("SansSerif", Font.BOLD, 13));
@@ -120,9 +125,9 @@ public class Window extends JPanel {
                 g2.dispose();
             }
         };
-        p.setOpaque(false);
-        p.setPreferredSize(new Dimension(600, 44));
-        return p;
+        screen.setOpaque(false);
+        screen.setPreferredSize(new Dimension(600, 44));
+        return screen;
     }
 
     private JPanel createInfoPanel() {
@@ -147,17 +152,20 @@ public class Window extends JPanel {
         return right;
     }
 
-    private void choose(int r, int s) {
+    // повторное нажатие снимает выделение
+    private void choose(int row, int seat) {
         if (running) return;
-        Hall.Booking b = hall.at(r, s);
-        if (b != null) {
-            current = b;
+        Hall.Booking booking = hall.at(row, seat);
+        if (booking != null) {
+            current = booking;
             refresh();
             return;
         }
-        String key = r + "," + s;
-        if (selected.contains(key)) selected.remove(key);
-        else {
+
+        String key = row + "," + seat;
+        if (selected.contains(key)) {
+            selected.remove(key);
+        } else {
             if (selected.size() >= Hall.MAX_PER_PURCHASE) {
                 JOptionPane.showMessageDialog(this,
                         "Максимум " + Hall.MAX_PER_PURCHASE + " мест за одну покупку");
@@ -170,15 +178,19 @@ public class Window extends JPanel {
 
     private void book() {
         if (selected.isEmpty()) return;
-        List<int[]> req = new ArrayList<>();
-        for (String k : selected) {
-            String[] p = k.split(",");
-            req.add(new int[]{Integer.parseInt(p[0]), Integer.parseInt(p[1])});
+        List<int[]> places = new ArrayList<int[]>();
+        for (String key : selected) {
+            String[] parts = key.split(",");
+            int row = Integer.parseInt(parts[0]);
+            int seat = Integer.parseInt(parts[1]);
+            places.add(new int[]{row, seat});
         }
+
         running = true;
         refresh();
-        new Thread(() -> {
-            Hall.Booking result = hall.reserveSeats("Вы", req);
+
+        Thread worker = new Thread(() -> {
+            Hall.Booking result = hall.reserveSeats("Вы", places);
             SwingUtilities.invokeLater(() -> {
                 current = result;
                 selected.clear();
@@ -189,26 +201,30 @@ public class Window extends JPanel {
                 }
                 refresh();
             });
-        }).start();
+        });
+        worker.start();
     }
 
+    // ждём покупателей в отдельном потоке чтобы окно не зависало
     private void startRace() {
         running = true;
         selected.clear();
         refresh();
-        new Thread(() -> {
+
+        Thread worker = new Thread(() -> {
             try {
-                Race.runRandom(hall, 20, 3);
+                Race.runRandom(hall, BUYERS, BOOKING_TIME);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             }
             SwingUtilities.invokeLater(() -> {
                 running = false;
                 selection.setText("Гонка завершена");
-                status.setText("Все 20 потоков отработали");
+                status.setText("Все " + BUYERS + " потоков отработали");
                 refresh();
             });
-        }).start();
+        });
+        worker.start();
     }
 
     private void updateSeats() {
@@ -217,7 +233,7 @@ public class Window extends JPanel {
                 Hall.Booking b = hall.at(r, s);
                 Color color = FREE;
                 if (b != null) color = hall.isPaid(b) ? SOLD : HOLD;
-                else if (selected.contains(r + "," + s)) color = SEL;
+                else if (selected.contains(r + "," + s)) color = SELECTED;
 
                 seats[r][s].setBackground(color);
                 seats[r][s].setForeground(color == FREE || color == SOLD ? Color.WHITE : BG);
@@ -246,6 +262,11 @@ public class Window extends JPanel {
         stats.setText("<html>Брони " + hall.reserved() + " · Отказы " + hall.rejected()
                 + "<br>Истекли " + hall.expired() + " · Продано билетов " + hall.tickets() + "</html>");
 
+        updateLog();
+    }
+
+    // дописываем только новые события
+    private void updateLog() {
         ArrayList<String> events = hall.history();
         if (shown < events.size()) {
             while (shown < events.size()) {
@@ -257,18 +278,24 @@ public class Window extends JPanel {
     }
 
     public static void main(String[] args) {
-        SwingUtilities.invokeLater(() -> {
-            Hall hall = new Hall();
-            Window window = new Window(hall);
-            JFrame frame = new JFrame("Кинозал");
-            frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
-            frame.add(window);
-            frame.setMinimumSize(new Dimension(920, 560));
-            frame.pack();
-            frame.setLocationRelativeTo(null);
-            frame.setVisible(true);
-            hall.startClock();
-            new Timer(250, e -> window.refresh()).start();
+        SwingUtilities.invokeLater(new Runnable() {
+            public void run() {
+                showWindow();
+            }
         });
+    }
+
+    private static void showWindow() {
+        Hall hall = new Hall();
+        Window window = new Window(hall);
+        JFrame frame = new JFrame("Кинозал");
+        frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
+        frame.add(window);
+        frame.setMinimumSize(new Dimension(920, 560));
+        frame.pack();
+        frame.setLocationRelativeTo(null);
+        frame.setVisible(true);
+        hall.startClock();
+        new Timer(250, e -> window.refresh()).start();
     }
 }
