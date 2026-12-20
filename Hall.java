@@ -1,12 +1,12 @@
 import java.util.*;
 
-// зал на один сеанс
+// представление одного зрительного кинозала
 public class Hall {
     public static final int ROWS = 6, SEATS = 10;
     public static final int LIMIT = 15;
     public static final int MAX_PER_PURCHASE = 10;
 
-    // у всех мест одной брони общий срок оплаты
+    // у всех мест одной брони одинаковый(общий) срок оплаты
     public static class Booking {
         public final String user;
         public final int row, first, count;
@@ -44,7 +44,7 @@ public class Hall {
             return result.toString();
         }
 
-        // только соседние места записываем через тире
+        // идущие подряд места в одном ряду записываем через тире
         private static String formatSeats(List<Integer> numbers) {
             StringBuilder result = new StringBuilder();
             for (int i = 0; i < numbers.size(); i++) {
@@ -61,7 +61,7 @@ public class Hall {
         }
     }
 
-    // нумерация рядов и мест начинается с единицы
+    // нумерация рядов и мест
     private final Booking[][] seats = new Booking[ROWS + 1][SEATS + 1];
     private final ArrayList<Booking> active = new ArrayList<Booking>();
     private final ArrayList<String> events = new ArrayList<String>();
