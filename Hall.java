@@ -1,15 +1,12 @@
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
-import java.util.TreeMap;
+import java.util.*;
 
+// зал на один сеанс
 public class Hall {
-    public static final int ROWS = 6, SEATS = 10, LIMIT = 15;
+    public static final int ROWS = 6, SEATS = 10;
+    public static final int LIMIT = 15;
     public static final int MAX_PER_PURCHASE = 10;
 
+    // у всех мест одной брони общий срок оплаты
     public static class Booking {
         public final String user;
         public final int row, first, count;
@@ -17,130 +14,117 @@ public class Hall {
         private int left;
         private boolean paid;
 
-        private Booking(String user, int row, int first, int count, int limit) {
+        private Booking(String user, List<int[]> places, int limit) {
             this.user = user;
-            this.row = row; this.first = first; this.count = count;
-            this.left = limit;
-            this.seats = new ArrayList<>();
-            for (int i = first; i < first + count; i++) this.seats.add(new int[]{row, i});
+            seats = new ArrayList<int[]>(places);
+            row = seats.get(0)[0];
+            first = seats.get(0)[1];
+            count = seats.size();
+            left = limit;
         }
 
-        private Booking(String user, List<int[]> requested, int limit) {
-            this.user = user;
-            this.seats = new ArrayList<>(requested);
-            this.count = requested.size();
-            int[] f = requested.get(0);
-            this.row = f[0]; this.first = f[1];
-            this.left = limit;
-        }
-
+        // группируем места по рядам для вывода в журнал
         public String description() {
-            TreeMap<Integer, List<Integer>> byRow = new TreeMap<>();
-            for (int[] s : seats) byRow.computeIfAbsent(s[0], k -> new ArrayList<>()).add(s[1]);
-            StringBuilder sb = new StringBuilder();
-            for (Map.Entry<Integer, List<Integer>> e : byRow.entrySet()) {
-                List<Integer> ss = e.getValue();
-                Collections.sort(ss);
-                if (sb.length() > 0) sb.append("; ");
-                sb.append("Ряд ").append(e.getKey()).append(" · ");
-                if (ss.size() == 1) sb.append("место ").append(ss.get(0));
-                else sb.append("места ").append(formatSeats(ss));
+            TreeMap<Integer, ArrayList<Integer>> rows = new TreeMap<Integer, ArrayList<Integer>>();
+            for (int[] place : seats) {
+                int row = place[0];
+                if (!rows.containsKey(row)) rows.put(row, new ArrayList<Integer>());
+                rows.get(row).add(place[1]);
             }
-            return sb.toString();
+
+            StringBuilder result = new StringBuilder();
+            for (int row : rows.keySet()) {
+                ArrayList<Integer> numbers = rows.get(row);
+                Collections.sort(numbers);
+                if (result.length() > 0) result.append("; ");
+                result.append("Ряд ").append(row).append(" · ");
+                if (numbers.size() == 1) result.append("место ").append(numbers.get(0));
+                else result.append("места ").append(formatSeats(numbers));
+            }
+            return result.toString();
         }
 
-        private static String formatSeats(List<Integer> ss) {
-            StringBuilder res = new StringBuilder();
-            int start = ss.get(0), prev = ss.get(0);
-            for (int i = 1; i < ss.size(); i++) {
-                int cur = ss.get(i);
-                if (cur == prev + 1) {
-                    prev = cur;
-                } else {
-                    if (res.length() > 0) res.append(", ");
-                    appendRange(res, start, prev);
-                    start = prev = cur;
+        // только соседние места записываем через тире
+        private static String formatSeats(List<Integer> numbers) {
+            StringBuilder result = new StringBuilder();
+            for (int i = 0; i < numbers.size(); i++) {
+                int start = numbers.get(i);
+                while (i + 1 < numbers.size() && numbers.get(i + 1) == numbers.get(i) + 1) {
+                    i++;
                 }
+                int end = numbers.get(i);
+                if (result.length() > 0) result.append(", ");
+                result.append(start);
+                if (end != start) result.append("–").append(end);
             }
-            if (res.length() > 0) res.append(", ");
-            appendRange(res, start, prev);
-            return res.toString();
-        }
-
-        private static void appendRange(StringBuilder sb, int a, int b) {
-            if (a == b) sb.append(a);
-            else sb.append(a).append("–").append(b);
+            return result.toString();
         }
     }
 
+    // нумерация рядов и мест начинается с единицы
     private final Booking[][] seats = new Booking[ROWS + 1][SEATS + 1];
-    private final ArrayList<Booking> active = new ArrayList<>();
-    private final ArrayList<String> events = new ArrayList<>();
+    private final ArrayList<Booking> active = new ArrayList<Booking>();
+    private final ArrayList<String> events = new ArrayList<String>();
     private int reserved, rejected, expired, paid, tickets;
 
     public synchronized Booking reserve(String user, int row, int first, int count) {
         return reserve(user, row, first, count, LIMIT);
     }
 
+    // несколько мест подряд в одном ряду
     public synchronized Booking reserve(String user, int row, int first, int count, int limit) {
         if (row < 1 || row > ROWS || first < 1 || first > SEATS
                 || count < 1 || count > SEATS - first + 1) {
-            rejected++;
-            events.add(user + " · неверный диапазон");
-            return null;
+            return reject(user, "неверный диапазон");
         }
+
+        ArrayList<int[]> places = new ArrayList<int[]>();
         for (int i = first; i < first + count; i++) {
-            if (seats[row][i] != null) {
-                rejected++;
-                events.add(user + " · отказ, занято " + row + "/" + i);
-                return null;
-            }
+            places.add(new int[]{row, i});
         }
-        Booking booking = new Booking(user, row, first, count, limit);
-        for (int[] s : booking.seats) seats[s[0]][s[1]] = booking;
-        active.add(booking);
-        reserved++;
-        events.add(user + " · бронь " + booking.description() + " (" + count + " шт.)");
-        return booking;
+        return reserveSeats(user, places, limit);
     }
 
-    public synchronized Booking reserveSeats(String user, List<int[]> requested) {
-        return reserveSeats(user, requested, LIMIT);
+    public synchronized Booking reserveSeats(String user, List<int[]> places) {
+        return reserveSeats(user, places, LIMIT);
     }
 
-    public synchronized Booking reserveSeats(String user, List<int[]> requested, int limit) {
-        if (requested == null || requested.isEmpty() || requested.size() > MAX_PER_PURCHASE) {
-            rejected++;
-            events.add(user + " · неверное число мест");
-            return null;
+    public synchronized Booking reserveSeats(String user, List<int[]> places, int limit) {
+        if (places == null || places.isEmpty() || places.size() > MAX_PER_PURCHASE) {
+            return reject(user, "неверное число мест");
         }
-        Set<String> seen = new HashSet<>();
-        for (int[] s : requested) {
-            if (s == null || s.length != 2 || s[0] < 1 || s[0] > ROWS || s[1] < 1 || s[1] > SEATS) {
-                rejected++;
-                events.add(user + " · неверное место");
-                return null;
+
+        // сначала проверяем всю заявку и только потом занимаем места
+        boolean[][] checked = new boolean[ROWS + 1][SEATS + 1];
+        for (int[] place : places) {
+            if (place == null || place.length != 2) return reject(user, "неверное место");
+            int row = place[0], number = place[1];
+            if (row < 1 || row > ROWS || number < 1 || number > SEATS) {
+                return reject(user, "неверное место");
             }
-            if (!seen.add(s[0] + "," + s[1])) {
-                rejected++;
-                events.add(user + " · дубликат места " + s[0] + "/" + s[1]);
-                return null;
-            }
-            if (seats[s[0]][s[1]] != null) {
-                rejected++;
-                events.add(user + " · отказ, занято " + s[0] + "/" + s[1]);
-                return null;
-            }
+            if (checked[row][number]) return reject(user, "дубликат места " + row + "/" + number);
+            if (seats[row][number] != null) return reject(user, "отказ, занято " + row + "/" + number);
+            checked[row][number] = true;
         }
-        Booking booking = new Booking(user, requested, limit);
-        for (int[] s : booking.seats) seats[s[0]][s[1]] = booking;
+
+        Booking booking = new Booking(user, places, limit);
+        for (int[] place : booking.seats) {
+            seats[place[0]][place[1]] = booking;
+        }
         active.add(booking);
         reserved++;
         events.add(user + " · бронь " + booking.description() + " (" + booking.count + " шт.)");
         return booking;
     }
 
+    private Booking reject(String user, String reason) {
+        rejected++;
+        events.add(user + " · " + reason);
+        return null;
+    }
+
     public synchronized boolean pay(Booking booking) {
+        // оплатить можно только действующую бронь и только один раз
         if (!active.remove(booking)) return false;
         booking.paid = true;
         paid++;
@@ -150,12 +134,15 @@ public class Hall {
     }
 
     public synchronized void tick() {
-        for (int k = active.size() - 1; k >= 0; k--) {
-            Booking booking = active.get(k);
+        // при удалении идём с конца списка
+        for (int i = active.size() - 1; i >= 0; i--) {
+            Booking booking = active.get(i);
             booking.left--;
             if (booking.left == 0) {
-                for (int[] s : booking.seats) seats[s[0]][s[1]] = null;
-                active.remove(k);
+                for (int[] place : booking.seats) {
+                    seats[place[0]][place[1]] = null;
+                }
+                active.remove(i);
                 expired++;
                 events.add(booking.user + " · время истекло");
             }
@@ -163,14 +150,16 @@ public class Hall {
     }
 
     public Thread startClock() {
-        Thread clock = new Thread(() -> {
-            try {
-                while (true) {
-                    Thread.sleep(1000);
-                    tick();
+        Thread clock = new Thread(new Runnable() {
+            public void run() {
+                try {
+                    while (true) {
+                        Thread.sleep(1000);
+                        tick();
+                    }
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
                 }
-            } catch (InterruptedException e) {
-                return;
             }
         });
         clock.setDaemon(true);
@@ -187,5 +176,8 @@ public class Hall {
     public synchronized int paid() { return paid; }
     public synchronized int tickets() { return tickets; }
     public synchronized int pending() { return active.size(); }
-    public synchronized ArrayList<String> history() { return new ArrayList<>(events); }
+
+    public synchronized ArrayList<String> history() {
+        return new ArrayList<String>(events);
+    }
 }
